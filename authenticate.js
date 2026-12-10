@@ -1,25 +1,19 @@
 const Users = require("./models/users");
 
-let auth = function(req, res, next){
-    let token = req.cookies.your_auth;
+let auth = async function (req, res, next) {
+    const token = req.cookies.your_auth;
 
-
-    Users.findByToken(token, function(err, user){
-        if(err)
-            throw err;
-
-        if(!user)
-        {
-            res.redirect("/login");
+    try {
+        const user = await Users.findByToken(token);
+        if (!user) {
+            return res.clearCookie("your_auth").redirect("/login");
         }
-        else
-        {
-            req.token = token;
-            req.user = user;
-            next();
-        }
-
-    })
-}
+        req.token = token;
+        req.user = user;
+        next();
+    } catch (err) {
+        next(err);
+    }
+};
 
 module.exports = auth;

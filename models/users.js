@@ -1,9 +1,18 @@
+const crypto = require("crypto");
 const mongoose = require("mongoose");
 const Schema = mongoose.Schema;
 const Tasks = require("./tasks");
 const bcrypt = require("bcrypt");
-const saltRounds = 2;
 const jwt = require("jsonwebtoken");
+
+const saltRounds = 10;
+
+// Sign session tokens with JWT_SECRET. Without it, fall back to a random
+// per-process secret: sessions then end on restart, but tokens can't be forged.
+const jwtSecret = process.env.JWT_SECRET || crypto.randomBytes(32).toString("hex");
+if (!process.env.JWT_SECRET) {
+    console.warn("JWT_SECRET is not set; using a random secret, so logins will not survive a restart.");
+}
 
 const usersSchema = new Schema({
     email: {
@@ -26,69 +35,40 @@ const usersSchema = new Schema({
     }
 });
 
-usersSchema.pre("save", function (next) {
-    var user = this;
+usersSchema.pre("save", async function () {
+    if (this.isModified("password")) {
+        this.password = await bcrypt.hash(this.password, saltRounds);
+    }
+});
 
-    if (user.isModified("password")) {
-        bcrypt.genSalt(saltRounds, function (err, salt) {
-            if (err)
-                next(err);
-            else {
-                bcrypt.hash(user.password, salt, function (err, hash) {
-                    if (err)
-                        return next(err);
-                    else {
-                        user.password = hash;
-                        next();
-                    }
-                })
-            }
-        })
-    } else {
-        next();
+usersSchema.methods.comparePassword = function (password) {
+    return bcrypt.compare(password, this.password);
+};
+
+usersSchema.methods.generateToken = async function () {
+    // A random token id makes every session token unique, even for the same user.
+    this.token = jwt.sign({ sub: this._id.toHexString(), jti: crypto.randomUUID() }, jwtSecret, { expiresIn: "7d" });
+    return this.save();
+};
+
+usersSchema.statics.findByToken = async function (token) {
+    if (typeof token !== "string" || token === "") {
+        return null;
     }
 
-})
+    let decoded;
+    try {
+        decoded = jwt.verify(token, jwtSecret);
+    } catch (err) {
+        return null;
+    }
 
-usersSchema.methods.comparePassword = function (password, cb) {
-    bcrypt.compare(password, this.password, function (err, isMatch) {
-        if (err)
-            return cb(err);
-        else {
-            return cb(null, isMatch);
-        }
-    })
-}
+    if (!decoded || typeof decoded.sub !== "string") {
+        return null;
+    }
 
-usersSchema.methods.generateToken = function (cb) {
-    var user = this;
-    var token = jwt.sign(user._id.toHexString(), "secret");
-
-    user.token = token;
-    user.save(function (err, user) {
-        if (err)
-            return cb(err);
-        else {
-            return cb(null, user);
-        }
-    })
-}
-
-usersSchema.statics.findByToken = function (token, cb) {
-    var User = this;
-
-    jwt.verify(token, "secret", function (err, decode) {
-        User.findOne({
-            "_id": decode,
-            "token": token
-        }, function (err, user) {
-            if (err)
-                return cb(err);
-            else
-                return cb(null, user);
-        })
-    })
-}
+    return this.findOne({ _id: decoded.sub, token: token });
+};
 
 const Users = mongoose.model("Users", usersSchema);
 module.exports = Users;

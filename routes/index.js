@@ -1,6 +1,5 @@
 var express = require('express');
 var router = express.Router();
-const mongoose = require("mongoose");
 const Users = require("../models/users")
 const Tasks = require("../models/tasks")
 
@@ -12,7 +11,7 @@ router.get('/', function (req, res, next) {
     res.render("index");
 });
 
-router.post('/', function (req, res, next) {
+router.post('/', async function (req, res, next) {
 
   if(req.body.pass1 !== req.body.pass2)
     return res.redirect("/");
@@ -27,15 +26,16 @@ router.post('/', function (req, res, next) {
     task: [tasks]
   })
 
-  user.save(function (err, user) {
-    if (err)
-      res.json({
-        error: err
-      })
-    else {
-      res.redirect("/login");
-    }
-  })
+  try {
+    await user.save();
+    res.redirect("/login");
+  } catch (err) {
+    // Don't send the raw error back: it can include the submitted data.
+    console.error(err);
+    res.status(400).json({
+      error: "Could not create the account."
+    });
+  }
 });
 
 module.exports = router;
