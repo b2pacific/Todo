@@ -17,7 +17,7 @@ var app = express();
 const config = require("./config/key");
 
 const url = config.mongoURI;
-const connect = mongoose.connect(url, {useNewUrlParser: true});
+const connect = mongoose.connect(url);
 
 connect.then(function (db) {
   console.log("Connected correctly to server");
